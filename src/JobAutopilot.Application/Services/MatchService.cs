@@ -3,6 +3,7 @@ using JobAutopilot.Application.Common;
 using JobAutopilot.Application.Contracts;
 using JobAutopilot.Domain.Common;
 using JobAutopilot.Domain.Matching;
+using JobAutopilot.Domain.Skills;
 
 namespace JobAutopilot.Application.Services;
 
@@ -39,9 +40,16 @@ public sealed class MatchService(
         try
         {
             var a = analysis.Value;
+
+            // Never trust the model's skill lists on their own: check every claimed match against the
+            // resume text, and fill in what a deterministic match finds but the model left out.
+            var index = ResumeSkillIndex.Build(resume);
+            var deterministic = SkillMatcher.Match(index, job.RequiredSkills, job.NiceToHaveSkills);
+            var skills = SkillMatcher.Reconcile(index, deterministic, a.MatchedSkills, a.MissingSkills);
+
             report = MatchReport.Create(
                 resume, job, new MatchScore(a.Score),
-                a.MatchedSkills, a.MissingSkills, a.Strengths, a.Gaps, a.Recommendations,
+                skills.Matched, skills.Missing, a.Strengths, a.Gaps, a.Recommendations,
                 a.Summary, a.ModelId, clock.UtcNow);
         }
         catch (DomainException ex)
